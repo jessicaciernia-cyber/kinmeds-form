@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Kin Meds — Submit your post</title>
+  <style>
+    :root{--bg:#0d0b1a;--panel:#17142b;--panel-2:#1f1b38;--line:#2c2750;--text:#ece9ff;
+      --muted:#a49dd0;--accent:#8b5cf6;--info:#60a5fa;--ok:#34d399;--bad:#f87171;}
+    *{box-sizing:border-box;}
+    html{background:var(--bg);}
+    body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;
+      background:radial-gradient(1200px 600px at 20% -10%,#241d4d 0%,var(--bg) 60%);
+      color:var(--text);min-height:100vh;}
+    .wrap{max-width:520px;margin:0 auto;padding:28px 18px 60px;}
+    .brand{display:flex;align-items:center;gap:12px;}
+    .dot{width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 16px var(--accent);}
+    h1{font-size:20px;margin:0;letter-spacing:.5px;}
+    .sub{color:var(--muted);font-size:13px;margin:6px 0 22px;}
+    .card{background:linear-gradient(180deg,var(--panel),var(--panel-2));border:1px solid var(--line);
+      border-radius:14px;padding:22px;box-shadow:0 10px 40px rgba(0,0,0,.35);}
+    .field{margin-bottom:16px;}
+    label{display:block;font-size:13px;color:var(--muted);margin-bottom:7px;}
+    input,textarea{width:100%;padding:12px 13px;font-size:15px;background:#100e22;color:var(--text);
+      border:1px solid var(--line);border-radius:10px;outline:none;}
+    input:focus,textarea:focus{border-color:var(--accent);}
+    textarea{resize:vertical;min-height:64px;}
+    .platforms{display:flex;gap:10px;}
+    .platforms button{flex:1;padding:12px;border-radius:10px;cursor:pointer;background:#100e22;
+      color:var(--text);border:1px solid var(--line);font-size:15px;}
+    .platforms button.on{border-color:var(--accent);background:#241d4d;box-shadow:0 0 0 1px var(--accent) inset;}
+    .btn{width:100%;padding:14px;font-size:16px;font-weight:600;cursor:pointer;color:#fff;border:none;
+      border-radius:12px;background:linear-gradient(90deg,var(--accent),var(--info));}
+    .btn:disabled{opacity:.5;cursor:default;}
+    .msg{margin-top:14px;font-size:14px;}
+    .msg.bad{color:var(--bad);}
+    .done{text-align:center;padding:20px 0;}
+    .done .big{font-size:48px;}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand"><span class="dot"></span><h1>Kin Meds</h1></div>
+    <p class="sub" id="hello">Loading…</p>
+
+    <div class="card" id="formCard" style="display:none">
+      <div class="field">
+        <label>Platform</label>
+        <div class="platforms">
+          <button type="button" data-p="tiktok">TikTok</button>
+          <button type="button" data-p="instagram">Instagram</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Link to your post</label>
+        <input type="url" id="url" placeholder="https://www.tiktok.com/@you/video/…" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>Campaign (optional)</label>
+        <input type="text" id="campaign" placeholder="e.g. July launch">
+      </div>
+      <div class="field">
+        <label>Notes (optional)</label>
+        <textarea id="notes" placeholder="Anything we should know"></textarea>
+      </div>
+      <button class="btn" id="send" disabled>Submit post</button>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="card" id="doneCard" style="display:none">
+      <div class="done">
+        <div class="big">✅</div>
+        <h2>Got it — thank you!</h2>
+        <p class="sub">We're grabbing a clean copy of your video now.</p>
+        <button class="btn" id="again" style="max-width:220px;margin:0 auto">Submit another</button>
+      </div>
+    </div>
+
+    <div class="card" id="errCard" style="display:none">
+      <p class="msg bad" id="errMsg"></p>
+    </div>
+  </div>
+
+  <script>
+    // Public config — safe to expose. The anon key can ONLY call the two locked-down
+    // Supabase functions (who / submit_post); it cannot read or write your tables.
+    const SUPABASE_URL = "https://ufqbjqwjlcmlafwpoyzs.supabase.co";
+    const ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVmcWJqcXdqbGNtbGFmd3BveXpzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ3MjkwMzQsImV4cCI6MjEwMDMwNTAzNH0.Pho2aA8sPM2lJOe9WIbv3-ZrHu1csr-Mq6Ptp0LYzUA";
+
+    const token = new URLSearchParams(location.search).get("t") || "";
+    let platform = null;
+    const $ = (id) => document.getElementById(id);
+
+    async function rpc(fn, body) {
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+        method: "POST",
+        headers: { "apikey": ANON_KEY, "Authorization": "Bearer " + ANON_KEY,
+                   "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error("Network error (" + r.status + ")");
+      return r.json();
+    }
+
+    async function init() {
+      if (!token) return fail("This link is missing its code. Ask Kin Meds for your personal link.");
+      try {
+        const who = await rpc("who", { p_token: token });
+        if (!who) return fail("This link is invalid or expired. Ask Kin Meds for a new one.");
+        $("hello").textContent = `Hi ${who.name} — drop your latest post below.`;
+        $("formCard").style.display = "block";
+      } catch (e) { fail(e.message); }
+    }
+    function fail(m) {
+      $("hello").textContent = "";
+      $("errCard").style.display = "block";
+      $("errMsg").textContent = m;
+    }
+
+    document.querySelectorAll(".platforms button").forEach((b) => {
+      b.onclick = () => {
+        platform = b.dataset.p;
+        document.querySelectorAll(".platforms button").forEach((x) => x.classList.remove("on"));
+        b.classList.add("on");
+        validate();
+      };
+    });
+    $("url").oninput = validate;
+    function validate() { $("send").disabled = !(platform && $("url").value.trim()); }
+
+    $("send").onclick = async () => {
+      $("send").disabled = true; $("msg").textContent = "";
+      try {
+        const data = await rpc("submit_post", {
+          p_token: token, p_platform: platform,
+          p_post_url: $("url").value.trim(),
+          p_campaign: $("campaign").value.trim() || null,
+          p_notes: $("notes").value.trim() || null,
+        });
+        if (data.status === "accepted") {
+          $("formCard").style.display = "none";
+          $("doneCard").style.display = "block";
+        } else {
+          $("msg").className = "msg bad";
+          $("msg").textContent = data.message || "Submission failed.";
+          $("send").disabled = false;
+        }
+      } catch (e) {
+        $("msg").className = "msg bad";
+        $("msg").textContent = e.message;
+        $("send").disabled = false;
+      }
+    };
+
+    $("again").onclick = () => {
+      $("url").value = ""; $("campaign").value = ""; $("notes").value = "";
+      platform = null;
+      document.querySelectorAll(".platforms button").forEach((x) => x.classList.remove("on"));
+      $("send").disabled = true;
+      $("doneCard").style.display = "none";
+      $("formCard").style.display = "block";
+    };
+
+    init();
+  </script>
+</body>
+</html>
