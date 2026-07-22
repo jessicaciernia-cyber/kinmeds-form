@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kin Meds — Influencer Tracker</title>
+  <style>
+    :root{--bg:#0d0b1a;--panel:#17142b;--panel-2:#1f1b38;--line:#2c2750;--text:#ece9ff;
+      --muted:#a49dd0;--accent:#8b5cf6;--ok:#34d399;--warn:#fbbf24;--bad:#f87171;--info:#60a5fa;}
+    *{box-sizing:border-box;} html{background:var(--bg);}
+    body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;
+      background:radial-gradient(1200px 600px at 20% -10%,#241d4d 0%,var(--bg) 60%);color:var(--text);min-height:100vh;}
+    .wrap{max-width:1100px;margin:0 auto;padding:24px 18px 60px;}
+    .brand{display:flex;align-items:center;gap:12px;}
+    .dot{width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 16px var(--accent);}
+    h1{font-size:20px;margin:0;letter-spacing:.5px;}
+    .sub{color:var(--muted);font-size:13px;margin:6px 0 22px;}
+    .toolbar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;}
+    select,input{padding:11px 12px;font-size:14px;background:#100e22;color:var(--text);
+      border:1px solid var(--line);border-radius:10px;outline:none;min-width:150px;}
+    .card{background:linear-gradient(180deg,var(--panel),var(--panel-2));border:1px solid var(--line);
+      border-radius:14px;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.35);overflow-x:auto;}
+    table{width:100%;border-collapse:collapse;font-size:14px;min-width:720px;}
+    th,td{text-align:left;padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:middle;}
+    th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.4px;}
+    tr:hover td{background:rgba(139,92,246,.06);}
+    .thumb{width:54px;height:72px;object-fit:cover;border-radius:6px;background:#100e22;}
+    .badge{padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;}
+    .badge.pending{background:#2c2750;color:var(--muted);}
+    .badge.downloading,.badge.uploading{background:#1e3a5f;color:var(--info);}
+    .badge.uploaded{background:#10352a;color:var(--ok);}
+    .badge.failed{background:#3a1420;color:var(--bad);}
+    .badge.duplicate{background:#3a2f10;color:var(--warn);}
+    .mini{font-size:12px;color:var(--muted);}
+    .err{color:var(--bad);font-size:12px;max-width:260px;}
+    .empty{text-align:center;color:var(--muted);padding:40px 0;}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand"><span class="dot"></span><h1>Kin Meds — Influencer Tracker</h1></div>
+    <p class="sub" id="stats">Loading…</p>
+    <div class="toolbar">
+      <select id="fInfluencer"><option value="">All influencers</option></select>
+      <select id="fPlatform"><option value="">All platforms</option><option value="tiktok">TikTok</option><option value="instagram">Instagram</option></select>
+      <select id="fStatus"><option value="">All statuses</option><option value="pending">Pending</option><option value="downloading">Downloading</option><option value="uploading">Uploading</option><option value="uploaded">Uploaded</option><option value="failed">Failed</option></select>
+      <input type="text" id="fSearch" placeholder="Search URL / campaign…">
+    </div>
+    <div class="card">
+      <table>
+        <thead><tr><th></th><th>Influencer</th><th>Platform</th><th>Post</th><th>Campaign</th><th>Submitted</th><th>Status</th><th>Clean file</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" style="display:none">No submissions yet.</div>
+    </div>
+  </div>
+  <script>
+    const SUPABASE_URL = "https://ufqbjqwjlcmlafwpoyzs.supabase.co";
+    const ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVmcWJqcXdqbGNtbGFmd3BveXpzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ3MjkwMzQsImV4cCI6MjEwMDMwNTAzNH0.Pho2aA8sPM2lJOe9WIbv3-ZrHu1csr-Mq6Ptp0LYzUA";
+    const KEY = new URLSearchParams(location.search).get("k") || "";
+    const $ = (id) => document.getElementById(id);
+    let all = [];
+
+    function esc(s){return (s==null?"":String(s)).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+    function fmt(iso){if(!iso)return"";const d=new Date(iso);return isNaN(d)?iso:d.toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});}
+
+    async function load(){
+      try{
+        const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/tracker_posts`,{
+          method:"POST",
+          headers:{"apikey":ANON_KEY,"Authorization":"Bearer "+ANON_KEY,"Content-Type":"application/json"},
+          body:JSON.stringify({p_key:KEY})});
+        const data = await r.json();
+        if(data && data.error){$("stats").textContent="This link is invalid. Ask Jess for the correct tracker link.";return;}
+        all = Array.isArray(data)?data:[];
+      }catch(e){$("stats").textContent="Could not load ("+e.message+").";return;}
+      populate(); render();
+    }
+    function populate(){
+      const sel=$("fInfluencer"),cur=sel.value;
+      const names=[...new Set(all.map(p=>p.influencer_name).filter(Boolean))].sort();
+      sel.innerHTML='<option value="">All influencers</option>'+names.map(n=>`<option>${esc(n)}</option>`).join("");
+      sel.value=cur;
+    }
+    function filtered(){
+      const inf=$("fInfluencer").value,plat=$("fPlatform").value,st=$("fStatus").value,s=$("fSearch").value.trim().toLowerCase();
+      return all.filter(p=>(!inf||p.influencer_name===inf)&&(!plat||p.platform===plat)&&(!st||p.status===st)&&
+        (!s||(p.post_url||"").toLowerCase().includes(s)||(p.campaign||"").toLowerCase().includes(s)));
+    }
+    function render(){
+      const rows=filtered();
+      const done=all.filter(p=>p.status==="uploaded").length, fail=all.filter(p=>p.status==="failed").length;
+      $("stats").textContent=`${all.length} submissions · ${done} in Drive · ${fail} failed`;
+      $("empty").style.display=rows.length?"none":"block";
+      $("rows").innerHTML=rows.map(p=>{
+        const thumb=p.thumbnail_url?`<img class="thumb" src="${esc(p.thumbnail_url)}" referrerpolicy="no-referrer" alt="">`:`<div class="thumb"></div>`;
+        const drive=p.drive_link?`<a href="${esc(p.drive_link)}" target="_blank" rel="noopener">Open ↗</a>`:`<span class="mini">—</span>`;
+        const err=p.status==="failed"&&p.error?`<div class="err">${esc(p.error)}</div>`:"";
+        return `<tr><td>${thumb}</td>
+          <td>${esc(p.influencer_name||"?")}<div class="mini">${esc(p.influencer_handle||"")}</div></td>
+          <td>${esc(p.platform)}</td>
+          <td><a href="${esc(p.post_url)}" target="_blank" rel="noopener">post ↗</a></td>
+          <td>${esc(p.campaign||"")}</td>
+          <td class="mini">${esc(fmt(p.submitted_at))}</td>
+          <td><span class="badge ${esc(p.status)}">${esc(p.status)}</span>${err}</td>
+          <td>${drive}</td></tr>`;
+      }).join("");
+    }
+    ["fInfluencer","fPlatform","fStatus","fSearch"].forEach(id=>$(id).addEventListener("input",render));
+    load();
+    setInterval(load,15000);
+  </script>
+</body>
+</html>
