@@ -93,7 +93,7 @@
       $("stats").textContent=`${all.length} submissions · ${done} in Drive · ${fail} failed`;
       $("empty").style.display=rows.length?"none":"block";
       $("rows").innerHTML=rows.map(p=>{
-        const thumb=p.thumbnail_url?`<img class="thumb" src="${esc(p.thumbnail_url)}" referrerpolicy="no-referrer" alt="">`:`<div class="thumb"></div>`;
+        const thumb=p.thumbnail_url?`<img class="thumb" src="${esc(p.thumbnail_url)}" referrerpolicy="no-referrer" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'thumb'}))">`:`<div class="thumb"></div>`;
         const drive=p.drive_link?`<a href="${esc(p.drive_link)}" target="_blank" rel="noopener">Open ↗</a>`:`<span class="mini">—</span>`;
         const err=p.status==="failed"&&p.error?`<div class="err">${esc(p.error)}</div>`:"";
         return `<tr><td>${thumb}</td>
